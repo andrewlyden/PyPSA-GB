@@ -16,6 +16,7 @@ import pypsa
 import pytest
 import yaml
 
+from scripts.market import solve_wholesale
 from scripts.market.market_utils import final_store_levels, min_output_energy_delivered
 from scripts.market.solve_wholesale import (
     coarsen_look_ahead,
@@ -156,6 +157,27 @@ def test_energy_budget_and_churn_count_only_the_kept_hours():
 
 
 # ── The rolling loop on a toy network (HiGHS) ───────────────────────────────
+
+@pytest.mark.requires_solver
+def test_completed_wholesale_windows_release_native_solvers(monkeypatch):
+    solve_window = solve_wholesale.solve_with_counterflow_lock
+    models = []
+
+    def track_window(network, solver, options, *args, **kwargs):
+        assert all(model.solver_model is None for model in models)
+        outcome = solve_window(network, solver, {**options, "threads": 1}, *args, **kwargs)
+        assert network.model.solver_model is not None
+        models.append(network.model)
+        return outcome
+
+    monkeypatch.setattr(solve_wholesale, "solve_with_counterflow_lock", track_window)
+    gen, _, _, _ = _solve(
+        _network(days=2), {"window_hours": 24, "look_ahead_hours": 12, "look_ahead_resolution_hours": 6},
+    )
+    assert len(gen) == 48
+    assert len(models) == 2
+    assert all(model.solver_model is None for model in models)
+
 
 def test_zero_look_ahead_is_todays_loop_exactly():
     gen_a, su_a, prices_a, obj_a = _solve(_network(), {"window_hours": 24, "look_ahead_hours": 0})

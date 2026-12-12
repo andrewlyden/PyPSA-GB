@@ -1278,6 +1278,12 @@ def solve_rolling_day_ahead(
             large_hydro_state,
         )
 
+        # Release the completed window model and native solver.
+        if day_net.model is not None:
+            day_net.model.solver_model = None
+            del day_net.model
+        del day_net
+
         # One timing line per window so a gate run can read solve seconds,
         # the rung used and the non-solve overhead (copy, build, extraction).
         logger.info(

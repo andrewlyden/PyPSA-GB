@@ -2385,7 +2385,8 @@ def solve_rolling_balancing(
         )
         ic_baseline_total += ic_baseline
         end_soc_penalty += ic_baseline
-        objective_total += win_net.objective - storage_energy_cost - end_soc_penalty
+        window_cost = win_net.objective - storage_energy_cost - end_soc_penalty
+        objective_total += window_cost
         budget_mwh, delivered_mwh = min_output_energy_delivered(win_net, energy_budget_callback)
         energy_budget_total += budget_mwh
         energy_delivered_total += delivered_mwh
@@ -2453,13 +2454,19 @@ def solve_rolling_balancing(
             large_hydro_state,
         )
 
+        # Release the completed window model and native solver.
+        if win_net.model is not None:
+            win_net.model.solver_model = None
+            del win_net.model
+        del win_net
+
         # One timing line per window: optimize seconds, rung, and the
         # non-solve overhead (copy, anchor build, extraction).
         logger.info(
             f"BM window {i + 1}/{len(windows)} {window_start:%Y-%m-%d %H:%M}: "
             f"optimize {outcome.elapsed:.1f}s (rung {outcome.rung} "
             f"{outcome.rung_name}, {outcome.condition}), BM cost "
-            f"{win_net.objective - storage_energy_cost - end_soc_penalty:,.0f}, window total "
+            f"{window_cost:,.0f}, window total "
             f"{time.perf_counter() - window_started:.1f}s"
         )
 
