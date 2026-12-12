@@ -18,6 +18,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from scripts.market import solve_balancing
 from scripts.market.market_accounting import (
     STORAGE_BURN_TOLERANCE_PU,
     create_market_accounting_report,
@@ -287,6 +288,24 @@ class TestRollingBm:
         assert links["turb"].abs().max() == pytest.approx(0.0, abs=1e-6)
         net = 0.7 * links["ely"] - links["turb"] - 10.0
         assert e.tolist() == pytest.approx((500.0 + net.cumsum()).tolist(), abs=1e-4)
+
+    @pytest.mark.requires_solver
+    def test_completed_balancing_windows_release_native_solvers(self, monkeypatch):
+        solve_window = solve_balancing.solve_with_counterflow_lock
+        models = []
+
+        def track_window(network, solver, options, *args, **kwargs):
+            assert all(model.solver_model is None for model in models)
+            outcome = solve_window(network, solver, {**options, "threads": 1}, *args, **kwargs)
+            assert network.model.solver_model is not None
+            models.append(network.model)
+            return outcome
+
+        monkeypatch.setattr(solve_balancing, "solve_with_counterflow_lock", track_window)
+        n, _ = _rolling()
+        assert len(n.stores_t.e) == 4
+        assert len(models) == 2
+        assert all(model.solver_model is None for model in models)
 
 
 # ── C10 ──────────────────────────────────────────────────────────────────────
